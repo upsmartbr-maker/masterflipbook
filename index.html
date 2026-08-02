@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flipbook Reader Engine & API</title>
+  
+  <!-- Dependências via CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/page-flip/dist/js/page-flip.browser.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #121212; color: #fff; height: 100vh; overflow: hidden; }
+
+    /* --- TELA INICIAL / PAINEL GERADOR --- */
+    #portal-container {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      height: 100vh; padding: 20px; background: linear-gradient(135deg, #1f1c2c, #928dab);
+    }
+    .card {
+      background: rgba(30, 30, 30, 0.95); padding: 30px; border-radius: 12px;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.5); width: 100%; max-width: 600px; backdrop-filter: blur(10px);
+    }
+    .card h1 { font-size: 24px; margin-bottom: 10px; text-align: center; color: #00adb5; }
+    .card p { font-size: 14px; color: #ccc; margin-bottom: 20px; text-align: center; }
+    
+    .form-group { margin-bottom: 15px; text-align: left; }
+    .form-group label { display: block; font-size: 13px; margin-bottom: 5px; color: #aaa; }
+    .form-group input, .form-group select {
+      width: 100%; padding: 12px; border-radius: 6px; border: 1px solid #444;
+      background: #222; color: #fff; font-size: 14px; outline: none;
+    }
+    .form-row { display: flex; gap: 10px; }
+    
+    .btn-primary {
+      width: 100%; padding: 12px; border: none; border-radius: 6px;
+      background: #00adb5; color: white; font-weight: bold; font-size: 15px;
+      cursor: pointer; transition: background 0.2s; margin-top: 10px;
+    }
+    .btn-primary:hover { background: #008c93; }
+
+    #iframe-code-area { margin-top: 15px; display: none; }
+    #iframe-code-area textarea {
+      width: 100%; height: 70px; background: #111; color: #00ffcc; border: 1px solid #333;
+      padding: 8px; border-radius: 4px; font-family: monospace; font-size: 12px; resize: none;
+    }
+
+    /* --- ÁREA DO LEITOR FLIPBOOK --- */
+    #reader-container { display: none; height: 100vh; flex-direction: column; }
+    
+    #toolbar { height: 50px; background: #1e1e1e; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid #333; z-index: 10; }
+    .btn-group { display: flex; gap: 8px; align-items: center; }
+    .toolbar-btn { background: #333; color: white; border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    .toolbar-btn:hover { background: #444; }
+
+    #viewport { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; overflow: auto; padding: 20px; }
+    #flipbook-wrapper { display: flex; justify-content: center; align-items: center; transition: transform 0.2s ease; }
+
+    /* Loading Overlay */
+    #loading { position: absolute; inset: 0; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 20; }
+    .spinner { border: 4px solid #333; border-top: 4px solid #00adb5; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin-bottom: 15px; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+  <!-- 1. TELA INICIAL (Gerador / Input Manual) -->
+  <div id="portal-container">
+    <div class="card">
+      <h1><i class="fa-solid fa-book-open"></i> Flipbook Engine</h1>
+      <p>Cole o link de um arquivo PDF ou Google Drive para visualizar ou gerar o código de integração.</p>
+      
+      <div class="form-group">
+        <label>URL do PDF ou Link do Google Drive:</label>
+        <input type="url" id="input-pdf-url" placeholder="https://drive.google.com/file/d/... ou https://site.com/doc.pdf" required>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group" style="flex:1;">
+          <label>Qualidade (HD/Scale):</label>
+          <select id="input-scale">
+            <option value="1.0">Normal (Mais leve)</option>
+            <option value="1.5" selected>HD (Recomendado)</option>
+            <option value="2.0">Ultra HD (Mais nítido)</option>
+          </select>
+        </div>
+        <div class="form-group" style="flex:1;">
+          <label>Largura Pág. (px):</label>
+          <input type="number" id="input-width" value="450">
+        </div>
+        <div class="form-group" style="flex:1;">
+          <label>Altura Pág. (px):</label>
+          <input type="number" id="input-height" value="600">
+        </div>
+      </div>
+
+      <button class="btn-primary" onclick="abrirVisorLocal()"><i class="fa-solid fa-play"></i> Visualizar Agora</button>
+      <button class="btn-primary" style="background:#333; margin-top:8px;" onclick="gerarIframeCode()"><i class="fa-solid fa-code"></i> Gerar Código iFrame (para seus sistemas)</button>
+
+      <div id="iframe-code-area">
+        <div class="form-group" style="margin-top: 10px;">
+          <label>Copie e cole este código no seu site/sistema:</label>
+          <textarea id="iframe-code-text" readonly></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. TELA DO LEITOR (Invocada via API/Embed ou Acesso Direto) -->
+  <div id="reader-container">
+    <div id="loading">
+      <div class="spinner"></div>
+      <div id="loading-text">Carregando Flipbook...</div>
+    </div>
+
+    <div id="toolbar">
+      <div class="btn-group">
+        <button class="toolbar-btn" id="prev-btn"><i class="fa-solid fa-chevron-left"></i> Anterior</button>
+        <span id="page-num" style="font-size: 13px; color: #aaa;">Página 0 / 0</span>
+        <button class="toolbar-btn" id="next-btn">Próxima <i class="fa-solid fa-chevron-right"></i></button>
+      </div>
+
+      <div class="btn-group">
+        <button class="toolbar-btn" id="zoom-in" title="Aumentar Zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+        <button class="toolbar-btn" id="zoom-out" title="Diminuir Zoom"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+        <button class="toolbar-btn" id="fullscreen" title="Tela Cheia"><i class="fa-solid fa-expand"></i></button>
+      </div>
+    </div>
+
+    <div id="viewport">
+      <div id="flipbook-wrapper">
+        <div id="flipbook"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+
+    // Utilitário para converter link do Drive
+    function processGoogleDriveUrl(url) {
+      if (!url) return null;
+      if (url.includes('drive.google.com')) {
+        const match = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
+        if (match && match[1]) {
+          return `https://docs.google.com/uc?export=download&id=${match[1]}`;
+        }
+      }
+      return url;
+    }
+
+    // Leitura dos Parâmetros da URL
+    const urlParams = new URLSearchParams(window.location.search);
+    let rawPdfUrl = urlParams.get('pdf');
+    const qualityScale = parseFloat(urlParams.get('scale')) || 1.5;
+    const viewWidth = parseInt(urlParams.get('width')) || 450;
+    const viewHeight = parseInt(urlParams.get('height')) || 600;
+
+    let pageFlip = null;
+    let currentZoom = 1;
+
+    // Decisão: Modo API (se houver ?pdf= na URL) vs Modo Painel
+    window.addEventListener('DOMContentLoaded', () => {
+      if (rawPdfUrl) {
+        document.getElementById('portal-container').style.display = 'none';
+        document.getElementById('reader-container').style.display = 'flex';
+        carregarFlipbook(rawPdfUrl, qualityScale, viewWidth, viewHeight);
+      }
+    });
+
+    // Função de Carregamento Principal
+    async function carregarFlipbook(targetUrl, scale, width, height) {
+      const loadingEl = document.getElementById('loading');
+      const loadingText = document.getElementById('loading-text');
+      loadingEl.style.display = 'flex';
+
+      const finalUrl = processGoogleDriveUrl(targetUrl);
+
+      try {
+        const loadingTask = pdfjsLib.getDocument(finalUrl);
+        const pdf = await loadingTask.promise;
+        const totalPages = pdf.numPages;
+
+        const container = document.getElementById('flipbook');
+        container.innerHTML = '';
+
+        for (let i = 1; i <= totalPages; i++) {
+          loadingText.innerText = `Renderizando página ${i} de ${totalPages}...`;
+          
+          const page = await pdf.getPage(i);
+          const viewport = page.getViewport({ scale: scale });
+
+          const canvas = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          canvas.height = viewport.height;
+          canvas.width = viewport.width;
+
+          canvas.style.width = `${width}px`;
+          canvas.style.height = `${height}px`;
+
+          await page.render({ canvasContext: context, viewport: viewport }).promise;
+          container.appendChild(canvas);
+        }
+
+        loadingText.innerText = "Finalizando efeito 3D...";
+
+        pageFlip = new St.PageFlip(container, {
+          width: width,
+          height: height,
+          size: 'fixed',
+          minWidth: 300,
+          maxWidth: 1000,
+          minHeight: 400,
+          maxHeight: 1200,
+          maxShadowOpacity: 0.5,
+          showCover: true
+        });
+
+        const pages = container.querySelectorAll('canvas');
+        pageFlip.loadFromHTML(pages);
+
+        document.getElementById('page-num').innerText = `Página 1 / ${totalPages}`;
+        pageFlip.on('flip', (e) => {
+          document.getElementById('page-num').innerText = `Página ${e.data + 1} / ${totalPages}`;
+        });
+
+        loadingEl.style.display = 'none';
+
+      } catch (err) {
+        console.error(err);
+        loadingText.innerText = "Erro ao carregar PDF. Verifique se o link é público e correto.";
+      }
+    }
+
+    // Ações do Painel Inicial
+    function abrirVisorLocal() {
+      const url = document.getElementById('input-pdf-url').value;
+      const scale = document.getElementById('input-scale').value;
+      const w = document.getElementById('input-width').value;
+      const h = document.getElementById('input-height').value;
+
+      if (!url) { alert("Por favor, informe a URL do PDF!"); return; }
+
+      window.location.href = `?pdf=${encodeURIComponent(url)}&scale=${scale}&width=${w}&height=${h}`;
+    }
+
+    function gerarIframeCode() {
+      const url = document.getElementById('input-pdf-url').value;
+      const scale = document.getElementById('input-scale').value;
+      const w = document.getElementById('input-width').value;
+      const h = document.getElementById('input-height').value;
+
+      if (!url) { alert("Por favor, informe a URL do PDF primeiro!"); return; }
+
+      const baseUrl = window.location.origin + window.location.pathname;
+      const fullApiUrl = `${baseUrl}?pdf=${encodeURIComponent(url)}&scale=${scale}&width=${w}&height=${h}`;
+      
+      const code = `<iframe src="${fullApiUrl}" width="100%" height="700px" style="border:none;" allowfullscreen></iframe>`;
+      
+      document.getElementById('iframe-code-text').value = code;
+      document.getElementById('iframe-code-area').style.display = 'block';
+    }
+
+    // Controles da Toolbar do Leitor
+    document.getElementById('prev-btn').addEventListener('click', () => pageFlip?.flipPrev());
+    document.getElementById('next-btn').addEventListener('click', () => pageFlip?.flipNext());
+
+    document.getElementById('zoom-in').addEventListener('click', () => {
+      currentZoom = Math.min(currentZoom + 0.2, 2.0);
+      document.getElementById('flipbook-wrapper').style.transform = `scale(${currentZoom})`;
+    });
+
+    document.getElementById('zoom-out').addEventListener('click', () => {
+      currentZoom = Math.max(currentZoom - 0.2, 0.6);
+      document.getElementById('flipbook-wrapper').style.transform = `scale(${currentZoom})`;
+    });
+
+    document.getElementById('fullscreen').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen();
+      } else {
+        document.exitFullscreen();
+      }
+    });
+  </script>
+</body>
+</html>
